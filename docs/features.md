@@ -249,18 +249,13 @@ Sentiment tags are shown in the AI prompt alongside headlines (e.g., `"Apple bea
 
 ---
 
-## Reasoning Persistence
+## Reasoning History
 
-Richfolio saves a snapshot of every AI recommendation after each daily run — action, confidence, price, and reasoning — into a rolling 7-day history file (`state/reasoning-history.json`). On the next run, the AI receives a "HISTORICAL CONTEXT" section showing how its own conviction evolved:
+After each daily run, Richfolio saves what every AI said about every ticker (action, confidence, price and reasoning, per provider) into a rolling 7-day file, `state/reasoning-history.json`. It's a diagnostic record for looking back at how each model scored a ticker over the week. **It is not fed back into the prompts.**
 
-```
-AAPL: BUY 72% ($185) → BUY 68% ($187) → HOLD 55% ($192) — weakening
-SMH: HOLD 45% ($220) → BUY 70% ($210) → STRONG BUY 85% ($205) — strengthening
-```
+It used to be. The decision prompt showed each model its own past scores as "conviction momentum", and that anchored the models to their earlier output: through November and December 2026 Claude held BUY 25–45 on every ticker for a month, whatever the market did. Re-running one day's decision on identical inputs, with and without the history, moved its scores by 20–38 points (VOO 45 → 72, SMH 30 → 68). The day-to-day trend a model needs is already in the prices and technicals it's given.
 
-This enables the AI to identify **conviction momentum** — if a ticker has been strengthening for 3+ consecutive days, it confirms the trend. If weakening, the AI becomes more cautious. This is inspired by [OpenAlice](https://github.com/TraderAlice/OpenAlice)'s brain/memory persistence concept, which tracks cognitive state as auditable commits.
-
-In GitHub Actions, use `actions/cache` with the `state/` directory to persist reasoning history across workflow runs.
+In GitHub Actions, `actions/cache` on the `state/` directory keeps the file across runs.
 
 ---
 

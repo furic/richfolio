@@ -24,7 +24,7 @@ import {
 } from "./telegram.js";
 import { applyLatestPrice, buildPriceMap } from "./util.js";
 import { sendWeeklyBrief } from "./weeklyEmail.js";
-import { saveBaseline, loadBaseline, loadReasoningHistory, saveReasoningHistory } from "./state.js";
+import { saveBaseline, loadBaseline, saveReasoningHistory } from "./state.js";
 import { compareWithBaseline } from "./intradayCompare.js";
 import { sendIntradayAlert, sendRefreshEmail } from "./intradayEmail.js";
 import { sendSocialPosts, intradayAlertsToSignals } from "./social.js";
@@ -510,15 +510,7 @@ try {
       const tech = computeTechnicals(ticker, candles, prices[ticker]?.price);
       if (tech) technicals[ticker] = tech;
     }
-    const reasoningHistory = loadReasoningHistory();
-    const aiRecs = await aiAnalyze(
-      report,
-      prices,
-      news,
-      technicals,
-      macroContext,
-      reasoningHistory,
-    );
+    const aiRecs = await aiAnalyze(report, prices, news, technicals, macroContext);
 
     // Generate detailed analysis + "More Details" URLs for STRONG BUY tickers
     await enrichStrongBuysWithAnalysis(aiRecs, prices, technicals, report, macroContext, news);

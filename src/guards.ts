@@ -281,6 +281,11 @@ function guardMaxStrongBuy(recs: AIBuyRecommendation[]): void {
 // ── Guard 5: Confidence sanity ─────────────────────────────────────
 function guardConfidenceSanity(recs: AIBuyRecommendation[]): void {
   for (const rec of recs) {
+    // Gemini has returned WAIT -20; a negative score drags the cross-provider mean down.
+    if (!Number.isFinite(rec.confidence) || rec.confidence < 0) {
+      console.log(`  [guard:sanity] ${rec.ticker}: confidence ${rec.confidence} → 0`);
+      rec.confidence = 0;
+    }
     if (rec.confidence > 95) {
       rec.confidence = 95;
     }

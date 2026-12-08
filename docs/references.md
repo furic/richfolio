@@ -42,7 +42,7 @@ An autonomous AI trading agent that executes trades directly, using a multi-laye
 
 - **News Sentiment Scoring** — OpenAlice uses structured sentiment analysis in its news pipeline. Richfolio upgrades the Gemini news filter from binary relevance to per-article sentiment (bullish/bearish/neutral) + impact (high/medium/low) scoring.
 
-- **Reasoning Persistence (Brain/Memory)** — OpenAlice's `Brain.ts` tracks cognitive state via Git-like commits with emotional state and working memory that persists across sessions. Richfolio adapts this as a 7-day rolling history of AI reasoning snapshots, showing conviction trends in the decision prompt.
+- **Reasoning Persistence (Brain/Memory)** — OpenAlice's `Brain.ts` tracks cognitive state via Git-like commits with emotional state and working memory that persists across sessions. Richfolio adapted this as a 7-day rolling history of AI reasoning snapshots shown in the decision prompt. That was removed in December 2026 because it anchored the models to their own past scores; the history is now kept for diagnosis only.
 
 - **Additional Technical Indicators** — OpenAlice's formula-based indicator system (`calculator.ts`) supports ATR, Stochastic, and other indicators beyond basic MACD/RSI. Richfolio adds ATR(14) for volatility context, Stochastic(%K/%D) for oversold/overbought confirmation, and OBV trend for accumulation/distribution detection — all from existing chart data.
 
@@ -134,6 +134,6 @@ A walkthrough of building a multi-agent investment management system with Claude
 | Post-AI guard validation pipeline (6 sequential checks) | OpenAlice's guard-pipeline with context isolation |
 | Earnings calendar guard (hard cap near earnings) | OpenAlice's equity research earnings awareness |
 | News sentiment scoring (bullish/bearish/neutral per article) | OpenAlice's structured sentiment analysis |
-| 7-day reasoning persistence (conviction trends) | OpenAlice's Brain module (cognitive state as commits) |
+| 7-day reasoning history (diagnostic only since Dec 2026) | OpenAlice's Brain module (cognitive state as commits) |
 | ATR + Stochastic + OBV indicators | OpenAlice's formula-based indicator extensibility |
 | Gemini retry with exponential backoff | OpenAlice's transient error classification pattern |

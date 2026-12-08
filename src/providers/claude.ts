@@ -1,6 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { formatReasoningContext } from "../state.js";
 import type { AIBuyRecommendation, AIProvider, AIProviderInput } from "./types.js";
 import { buildObservationPrompt, buildDecisionPrompt, type TickerObservation } from "./prompts.js";
 import { observationSchema, decisionSchema, strictify } from "./schemas.js";
@@ -156,7 +155,7 @@ export class ClaudeProvider implements AIProvider {
     if (!transport) return [];
 
     const model = process.env.CLAUDE_MODEL || DEFAULT_MODEL;
-    const { report, priceData, news, technicals, macroContext, reasoningHistory } = input;
+    const { report, priceData, news, technicals, macroContext } = input;
 
     console.log(`Running Claude analysis (Stage 1: Observe, ${model}, ${transport})...`);
 
@@ -190,12 +189,10 @@ export class ClaudeProvider implements AIProvider {
     }
 
     console.log(`Running Claude analysis (Stage 2: Decide, ${model}, ${transport})...`);
-    const reasoningContext = formatReasoningContext(reasoningHistory, this.id);
     const decPrompt = buildDecisionPrompt(
       observations,
       report,
       macroContext,
-      reasoningContext,
       technicals,
       priceData,
     );

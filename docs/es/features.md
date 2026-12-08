@@ -249,18 +249,13 @@ Las etiquetas de sentimiento se muestran en el prompt de IA junto a los headline
 
 ---
 
-## Persistencia de razonamiento
+## Historial de razonamiento
 
-Richfolio guarda un snapshot de cada recomendación de IA tras cada corrida diaria — acción, confianza, precio y razonamiento — en un archivo de historial rodante de 7 días (`state/reasoning-history.json`). En la siguiente corrida, la IA recibe una sección "HISTORICAL CONTEXT" mostrando cómo evolucionó su propia convicción:
+Tras cada corrida diaria, Richfolio guarda lo que cada IA dijo sobre cada ticker (acción, confianza, precio y razonamiento, por proveedor) en un archivo rodante de 7 días, `state/reasoning-history.json`. Es un registro de diagnóstico para revisar cómo puntuó cada modelo un ticker durante la semana. **No se vuelve a pasar a los prompts.**
 
-```
-AAPL: BUY 72% ($185) → BUY 68% ($187) → HOLD 55% ($192) — weakening
-SMH: HOLD 45% ($220) → BUY 70% ($210) → STRONG BUY 85% ($205) — strengthening
-```
+Antes sí se pasaba. El prompt de decisión mostraba a cada modelo sus propias puntuaciones pasadas como "momentum de convicción", y eso anclaba a los modelos a su salida anterior: entre noviembre y diciembre de 2026, Claude se quedó en BUY 25–45 en todos los tickers durante un mes, hiciera lo que hiciera el mercado. Repetir la decisión de un día con entradas idénticas, con y sin el historial, movió sus puntuaciones entre 20 y 38 puntos (VOO 45 → 72, SMH 30 → 68). La tendencia diaria que necesita un modelo ya está en los precios y los indicadores técnicos que recibe.
 
-Esto permite a la IA identificar **momentum de convicción** — si un ticker ha estado fortaleciéndose por 3+ días consecutivos, confirma la tendencia. Si se debilita, la IA se vuelve más cautelosa. Inspirado en el concepto de persistencia cerebro/memoria de [OpenAlice](https://github.com/TraderAlice/OpenAlice), que rastrea el estado cognitivo como commits auditables.
-
-En GitHub Actions, usa `actions/cache` con el directorio `state/` para persistir el historial de razonamiento entre corridas de workflow.
+En GitHub Actions, `actions/cache` sobre el directorio `state/` conserva el archivo entre corridas.
 
 ---
 

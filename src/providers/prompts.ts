@@ -743,7 +743,6 @@ export function buildDecisionPrompt(
   observations: TickerObservation[],
   report: AllocationReport,
   macroContext: string = "",
-  reasoningContext: string = "",
   technicals: Record<string, TechnicalData> = {},
   priceData: Record<string, QuoteData> = {},
 ): string {
@@ -822,10 +821,10 @@ export function buildDecisionPrompt(
 
 ${macroContext ? macroContext + "\n" : ""}CURRENCY: Monetary values are denominated in ${defaultCurrency} UNLESS a line states its own currency (crypto cross-pairs are quoted in another coin and are never converted — use the currency shown on the line, and never compare a cross-pair's price level against a ${defaultCurrency} one).
 
-${reasoningContext ? reasoningContext + "\n\n" : ""}${
-    watchOnly
-      ? `SCOPE: This is a WATCH-LIST-ONLY run. There is no target portfolio, no allocation gap and no portfolio value. Judge every ticker purely on signal merit per rule 9 below, ignore every rule that refers to allocation need or gap size, and set suggestedBuyValue to 0 for all of them. You MUST return one recommendation for EVERY ticker in the observations.`
-      : `PORTFOLIO CONTEXT:
+${
+  watchOnly
+    ? `SCOPE: This is a WATCH-LIST-ONLY run. There is no target portfolio, no allocation gap and no portfolio value. Judge every ticker purely on signal merit per rule 9 below, ignore every rule that refers to allocation need or gap size, and set suggestedBuyValue to 0 for all of them. You MUST return one recommendation for EVERY ticker in the observations.`
+    : `PORTFOLIO CONTEXT:
 - Total portfolio value: ${formatMoney(report.totalCurrentValue, defaultCurrency)}
 - Portfolio beta: ${report.portfolioBeta?.toFixed(2) ?? "N/A"}
 - Estimated annual dividends: ${formatMoney(report.estimatedAnnualDividend, defaultCurrency)}
@@ -835,7 +834,7 @@ ${report.items
   .filter((i) => i.suggestedBuyValue > 0)
   .map((i) => `  ${i.ticker}: ${formatMoney(i.suggestedBuyValue, defaultCurrency)} gap`)
   .join("\n")}`
-  }
+}
 
 STRUCTURED OBSERVATIONS:
 ${obsText}

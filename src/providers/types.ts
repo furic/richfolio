@@ -2,7 +2,6 @@ import type { AllocationReport } from "../analyze.js";
 import type { AssetKind, QuoteData } from "../fetchPrices.js";
 import type { NewsItem } from "../fetchNews.js";
 import type { TechnicalData } from "../fetchTechnicals.js";
-import type { ReasoningHistory } from "../state.js";
 
 // ── Per-provider score (multi-AI mode) ─────────────────────────────
 // One entry per active provider, attached to AIBuyRecommendation.providers
@@ -99,7 +98,6 @@ export interface AIProviderInput {
   news: Record<string, NewsItem[]>;
   technicals: Record<string, TechnicalData>;
   macroContext: string;
-  reasoningHistory: ReasoningHistory;
 }
 
 // ── Provider interface ─────────────────────────────────────────────

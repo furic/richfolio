@@ -44,7 +44,7 @@ Un agente de trading IA autónomo que ejecuta trades directamente, usando un enf
 
 - **Puntuación de sentimiento de noticias** — OpenAlice usa análisis estructurado de sentimiento en su pipeline de noticias. Richfolio upgradea el filtro de noticias de Gemini de relevancia binaria a puntuación de sentimiento (alcista/bajista/neutral) + impacto (alto/medio/bajo) por artículo.
 
-- **Persistencia de razonamiento (cerebro/memoria)** — El `Brain.ts` de OpenAlice rastrea el estado cognitivo vía commits estilo Git con estado emocional y memoria de trabajo que persiste entre sesiones. Richfolio lo adapta como un historial rodante de 7 días de snapshots de razonamiento de IA, mostrando tendencias de convicción en el prompt de decisión.
+- **Persistencia de razonamiento (cerebro/memoria)** — El `Brain.ts` de OpenAlice rastrea el estado cognitivo vía commits estilo Git con estado emocional y memoria de trabajo que persiste entre sesiones. Richfolio lo adaptó como un historial rodante de 7 días de snapshots de razonamiento de IA que se mostraba en el prompt de decisión. Se retiró en diciembre de 2026 porque anclaba a los modelos a sus propias puntuaciones pasadas; el historial ahora se guarda solo para diagnóstico.
 
 - **Indicadores técnicos adicionales** — El sistema de indicadores basado en fórmulas de OpenAlice (`calculator.ts`) soporta ATR, Stochastic y otros indicadores más allá de MACD/RSI básico. Richfolio agrega ATR(14) para contexto de volatilidad, Stochastic (%K/%D) para confirmación de sobreventa/sobrecompra, y tendencia OBV para detección de acumulación/distribución — todo desde los datos de chart existentes.
 
@@ -136,6 +136,6 @@ Un walkthrough de construir un sistema de gestión de inversiones multi-agente c
 | Pipeline de validación de guardias post-IA (6 verificaciones secuenciales) | guard-pipeline con aislamiento de contexto de OpenAlice |
 | Guardia de calendario de earnings (tope duro cerca de earnings) | conciencia de earnings del equity research de OpenAlice |
 | Puntuación de sentimiento de noticias (alcista/bajista/neutral por artículo) | análisis estructurado de sentimiento de OpenAlice |
-| Persistencia de razonamiento de 7 días (tendencias de convicción) | módulo Brain de OpenAlice (estado cognitivo como commits) |
+| Historial de razonamiento de 7 días (solo diagnóstico desde dic. 2026) | módulo Brain de OpenAlice (estado cognitivo como commits) |
 | Indicadores ATR + Stochastic + OBV | extensibilidad de indicadores basados en fórmulas de OpenAlice |
 | Reintento de Gemini con backoff exponencial | patrón de clasificación de errores transitorios de OpenAlice |

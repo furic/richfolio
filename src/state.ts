@@ -95,10 +95,8 @@ export function loadBaseline(scope: BaselineScope = "equity"): MorningBaseline |
 }
 
 // ── Reasoning History ──────────────────────────────────────────────
-// Per-provider attribution: each snapshot records which AI produced it, so
-// in multi-provider mode each AI can be shown its own historical conviction
-// trend (and not be confused by another AI's contradictions). The orchestrator
-// ensures rec.providers is populated (length ≥1) before calling here.
+// Diagnostic record only: feeding past scores back into the prompt anchored the models (see
+// CLAUDE.md "Reasoning history"). The orchestrator ensures rec.providers is populated (≥1).
 export function saveReasoningHistory(
   recs: AIBuyRecommendation[],
   prices: Record<string, number>,
@@ -172,57 +170,4 @@ export function loadReasoningHistory(): ReasoningHistory {
   } catch {
     return { version: REASONING_SCHEMA_VERSION, snapshots: {} };
   }
-}
-
-/**
- * Format reasoning history as a prompt section for the AI.
- * Shows per-ticker conviction trend over the last 7 days.
- *
- * Pass `providerId` to filter to just that provider's snapshots — each AI
- * should see only its own past convictions, not another AI's. If `providerId`
- * is undefined (e.g. legacy callers), all snapshots are flattened together.
- */
-export function formatReasoningContext(history: ReasoningHistory, providerId?: string): string {
-  const dates = Object.keys(history.snapshots).sort();
-  if (dates.length === 0) return "";
-
-  // Collect per-ticker history across days, filtered by providerId if given
-  const tickerHistory: Record<
-    string,
-    { date: string; action: string; confidence: number; price: number }[]
-  > = {};
-  for (const date of dates) {
-    for (const snap of history.snapshots[date]) {
-      if (providerId && snap.providerId !== providerId) continue;
-      if (!tickerHistory[snap.ticker]) tickerHistory[snap.ticker] = [];
-      tickerHistory[snap.ticker].push({
-        date,
-        action: snap.action,
-        confidence: snap.confidence,
-        price: snap.price,
-      });
-    }
-  }
-
-  // Only show tickers with 2+ days of history
-  const lines: string[] = ["HISTORICAL CONTEXT (AI conviction over last 7 days):"];
-  for (const [ticker, entries] of Object.entries(tickerHistory)) {
-    if (entries.length < 2) continue;
-    const trend = entries
-      .map((e) => `${e.action} ${e.confidence}% ($${e.price.toFixed(0)})`)
-      .join(" → ");
-    // Determine trend direction
-    const first = entries[0].confidence;
-    const last = entries[entries.length - 1].confidence;
-    const direction =
-      last > first + 5 ? "— strengthening" : last < first - 5 ? "— weakening" : "— stable";
-    lines.push(`  ${ticker}: ${trend} ${direction}`);
-  }
-
-  if (lines.length === 1) return ""; // No multi-day history
-  lines.push("");
-  lines.push(
-    "Use this to identify conviction momentum. Strengthening 3+ days confirms the trend. Weakening suggests caution.",
-  );
-  return lines.join("\n");
 }

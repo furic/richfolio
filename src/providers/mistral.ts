@@ -1,4 +1,3 @@
-import { formatReasoningContext } from "../state.js";
 import type { AIBuyRecommendation, AIProvider, AIProviderInput } from "./types.js";
 import { buildObservationPrompt, buildDecisionPrompt, type TickerObservation } from "./prompts.js";
 import { observationSchema, decisionSchema, strictify } from "./schemas.js";
@@ -149,7 +148,7 @@ export class MistralProvider implements AIProvider {
     if (!apiKey) return [];
 
     const model = mistralModel();
-    const { report, priceData, news, technicals, macroContext, reasoningHistory } = input;
+    const { report, priceData, news, technicals, macroContext } = input;
 
     console.log(`Running Mistral analysis (Stage 1: Observe, ${model})...`);
     const obsPrompt = buildObservationPrompt(report, priceData, news, technicals, macroContext);
@@ -172,12 +171,10 @@ export class MistralProvider implements AIProvider {
     }
 
     console.log(`Running Mistral analysis (Stage 2: Decide, ${model})...`);
-    const reasoningContext = formatReasoningContext(reasoningHistory, this.id);
     const decPrompt = buildDecisionPrompt(
       observations,
       report,
       macroContext,
-      reasoningContext,
       technicals,
       priceData,
     );

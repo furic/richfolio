@@ -216,3 +216,20 @@ describe("limit below the 52-week low is flagged, not moved", () => {
     assert.equal(rec.limitPriceReason, "retest");
   });
 });
+
+describe("confidence sanity", () => {
+  test("a negative score is floored at 0 (Gemini WAIT -20)", () => {
+    const rec = run(makeRec({ action: "WAIT", confidence: -20 }));
+    assert.equal(rec.confidence, 0);
+  });
+
+  test("a non-numeric score becomes 0", () => {
+    const rec = run(makeRec({ action: "HOLD", confidence: Number.NaN }));
+    assert.equal(rec.confidence, 0);
+  });
+
+  test("scores above 95 are still capped", () => {
+    const rec = run(makeRec({ action: "BUY", confidence: 99 }));
+    assert.equal(rec.confidence, 95);
+  });
+});

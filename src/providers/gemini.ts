@@ -1,5 +1,4 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { formatReasoningContext } from "../state.js";
 import type { AIBuyRecommendation, AIProvider, AIProviderInput } from "./types.js";
 import { buildObservationPrompt, buildDecisionPrompt, type TickerObservation } from "./prompts.js";
 import { GEMINI_MAX_RETRIES, isRetryableGeminiError, retryDelayMs } from "./geminiRetry.js";
@@ -190,7 +189,7 @@ export class GeminiProvider implements AIProvider {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return [];
 
-    const { report, priceData, news, technicals, macroContext, reasoningHistory } = input;
+    const { report, priceData, news, technicals, macroContext } = input;
 
     console.log("Running Gemini analysis (Stage 1: Observe)...");
     const ai = new GoogleGenAI({ apiKey });
@@ -209,12 +208,10 @@ export class GeminiProvider implements AIProvider {
     }
 
     console.log("Running Gemini analysis (Stage 2: Decide)...");
-    const reasoningContext = formatReasoningContext(reasoningHistory, this.id);
     const decPrompt = buildDecisionPrompt(
       observations,
       report,
       macroContext,
-      reasoningContext,
       technicals,
       priceData,
     );

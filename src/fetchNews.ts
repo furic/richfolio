@@ -1,4 +1,5 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
+import { applyRelevanceFilter, buildRelevanceSchema } from "./newsFilter.js";
 import { GEMINI_MODEL } from "./providers/gemini.js";
 import { toYahooTicker } from "./config.js";
 import { companySearchNames, headlineMentions } from "./util.js";
@@ -136,32 +137,6 @@ async function fetchBatch(
 // ── Gemini relevance filter ─────────────────────────────────────────
 // Sends all ticker→headline pairs in one call, returns only relevant ones.
 // Costs ~1000-2000 tokens (titles only) — negligible on free tier.
-const relevanceSchema = {
-  type: Type.ARRAY,
-  items: {
-    type: Type.OBJECT,
-    properties: {
-      ticker: { type: Type.STRING },
-      articles: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            index: { type: Type.NUMBER, description: "0-based index of the article" },
-            sentiment: { type: Type.STRING, description: "bullish, bearish, or neutral" },
-            impact: { type: Type.STRING, description: "high, medium, or low" },
-          },
-        },
-        description: "Relevant articles with sentiment and impact assessment",
-      },
-      overallSentiment: {
-        type: Type.STRING,
-        description: "Overall news sentiment for this ticker: bullish, bearish, neutral, or mixed",
-      },
-    },
-  },
-};
-
 async function filterNewsWithGemini(
   allNews: Record<string, NewsItem[]>,
 ): Promise<Record<string, NewsItem[]>> {
@@ -209,7 +184,7 @@ If no headlines are relevant, return an empty articles array and "neutral" for o
           contents: prompt,
           config: {
             responseMimeType: "application/json",
-            responseSchema: relevanceSchema,
+            responseSchema: buildRelevanceSchema(entries.map((e) => e.ticker)),
           },
         });
         responseText = response.text!;
@@ -231,41 +206,17 @@ If no headlines are relevant, return an empty articles array and "neutral" for o
     }
     if (!responseText) return allNews;
 
-    const filtered = JSON.parse(responseText) as Array<{
-      ticker: string;
-      articles: Array<{ index: number; sentiment: string; impact: string }>;
-      overallSentiment: string;
-    }>;
-
-    const result: Record<string, NewsItem[]> = {};
-    const sentimentMap: Record<string, TickerSentiment> = {};
-    // Start with empty arrays for all tickers
-    for (const ticker of Object.keys(allNews)) {
-      result[ticker] = [];
+    const {
+      news: result,
+      sentiment,
+      unjudged,
+    } = applyRelevanceFilter(allNews, JSON.parse(responseText));
+    _lastSentimentMap = sentiment;
+    if (unjudged.length > 0) {
+      console.warn(
+        `  ⚠ Gemini filter gave no verdict for ${unjudged.join(", ")} — kept unfiltered`,
+      );
     }
-    // Keep only Gemini-approved articles with sentiment
-    for (const entry of filtered) {
-      const original = allNews[entry.ticker];
-      if (!original) continue;
-      result[entry.ticker] = entry.articles
-        .filter((a) => a.index >= 0 && a.index < original.length)
-        .map((a) => ({
-          ...original[a.index],
-          sentiment: (["bullish", "bearish", "neutral"].includes(a.sentiment)
-            ? a.sentiment
-            : "neutral") as NewsItem["sentiment"],
-          impact: (["high", "medium", "low"].includes(a.impact)
-            ? a.impact
-            : "medium") as NewsItem["impact"],
-        }));
-      sentimentMap[entry.ticker] = (
-        ["bullish", "bearish", "neutral", "mixed"].includes(entry.overallSentiment)
-          ? entry.overallSentiment
-          : "neutral"
-      ) as TickerSentiment;
-    }
-    // Store sentiment map for external access
-    _lastSentimentMap = sentimentMap;
 
     const before = Object.values(allNews).reduce((s, a) => s + a.length, 0);
     const after = Object.values(result).reduce((s, a) => s + a.length, 0);

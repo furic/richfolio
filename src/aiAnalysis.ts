@@ -9,7 +9,6 @@ import type { AllocationReport } from "./analyze.js";
 import type { QuoteData } from "./fetchPrices.js";
 import type { NewsItem } from "./fetchNews.js";
 import type { TechnicalData } from "./fetchTechnicals.js";
-import type { ReasoningHistory } from "./state.js";
 import type { AIBuyRecommendation as _AIBuyRecommendation } from "./providers/types.js";
 import { runAIAnalysis } from "./aiOrchestrator.js";
 
@@ -21,7 +20,6 @@ export async function aiAnalyze(
   news: Record<string, NewsItem[]>,
   technicals: Record<string, TechnicalData> = {},
   macroContext: string = "",
-  reasoningHistory: ReasoningHistory = { snapshots: {} },
 ): Promise<AIBuyRecommendation[]> {
   return runAIAnalysis({
     report,
@@ -29,6 +27,5 @@ export async function aiAnalyze(
     news,
     technicals,
     macroContext,
-    reasoningHistory,
   });
 }
