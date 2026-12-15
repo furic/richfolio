@@ -319,6 +319,12 @@ function momentumColor(m) {
 function tvSymbol(ticker) {
   if (ticker === 'BTC' || ticker === 'BTC-USD') return 'COINBASE:BTCUSD';
   if (ticker === 'ETH' || ticker === 'ETH-USD') return 'COINBASE:ETHUSD';
+  // Crypto cross-pair (`watchingCrypto`): BASE_QUOTE is the price of BASE in QUOTE.
+  // TradingView has no BTCCRO market, so chart it as a spread of TradingView's
+  // CRYPTO USD indices: BTC/CRO = BTCUSD ÷ CROUSD. This works for any pair,
+  // whichever way round the exchange lists it, and needs nothing in the URL.
+  const pair = /^([A-Z0-9]+)_([A-Z0-9]+)$/.exec(ticker);
+  if (pair) return `CRYPTO:${pair[1]}USD/CRYPTO:${pair[2]}USD`;
   return ticker;
 }
 
@@ -526,12 +532,21 @@ function render(d) {
       hide_legend: false,
       save_image: false,
       calendar: false,
-      range: '6M',
+      // `range` picks the bar size and overrides `interval`: '6M' gave 2h bars,
+      // so "MA 50" meant 50 two-hour bars. '12M' keeps daily bars, matching the
+      // page's 50/200-day MAs. A spread symbol (crypto cross-pair) takes no
+      // `range` at all — it misplaces the time axis into an empty future.
+      ...(symbol.includes('/') ? {} : { range: '12M' }),
+      // Object form is how this widget takes study inputs; the old
+      // 'STD;SMA|v_input_1=50' strings 404'd at pine-facade, so no MA ever drew.
+      // Volume is hidden because it counts toward the widget's 3-indicator cap
+      // and would push RSI off the chart.
       studies: [
-        'STD;SMA|v_input_1=50',
-        'STD;SMA|v_input_1=200',
-        'STD;RSI'
+        { id: 'MASimple@tv-basicstudies', inputs: { length: 50 } },
+        { id: 'MASimple@tv-basicstudies', inputs: { length: 200 } },
+        { id: 'RSI@tv-basicstudies' }
       ],
+      hide_volume: true,
       support_host: 'https://www.tradingview.com'
     });
     tvContainer.appendChild(script);
