@@ -1,7 +1,9 @@
 import type { AIBuyRecommendation } from "./aiAnalysis.js";
 import type { MorningBaseline } from "./state.js";
 import type { IntradayAlertConfig } from "./config.js";
-import { isAlertableStrongBuy, findStrongBuyVoter } from "./aiAggregation.js";
+import { findStrongBuyVoter } from "./aiAggregation.js";
+import type { ProviderScore } from "./providers/types.js";
+import { DEFAULT_RANK } from "./providers/modelRank.js";
 
 // ── Types ───────────────────────────────────────────────────────────
 export interface IntradayAlert {
@@ -42,6 +44,34 @@ export interface IntradayAlert {
   assetKind?: AIBuyRecommendation["assetKind"];
   /** True when the ticker is watch-only (no allocation target). */
   isWatching?: boolean;
+  /** ISO time of the previous alert this one is measured against; absent = the morning baseline. */
+  sinceAlertAt?: string;
+  /** Set when the top-ranked model's vote raised the alert while the consensus stayed put. */
+  driver?: {
+    providerLabel: string;
+    providerShortLabel: string;
+    morningAction: string;
+    morningConfidence: number;
+    currentAction: string;
+    currentConfidence: number;
+  };
+}
+
+/** The single highest-ranked provider, when it answered on both runs; null on a rank tie or a miss. */
+export function strongBuyAnchor(
+  morning: Pick<AIBuyRecommendation, "providers">,
+  current: Pick<AIBuyRecommendation, "providers">,
+): { morning: ProviderScore; current: ProviderScore } | null {
+  const rankOf = (s: ProviderScore) => s.rank ?? DEFAULT_RANK;
+  const all = [...(morning.providers ?? []), ...(current.providers ?? [])];
+  if (all.length === 0) return null;
+  const top = Math.max(...all.map(rankOf));
+  const ids = new Set(all.filter((s) => rankOf(s) === top).map((s) => s.providerId));
+  if (ids.size !== 1) return null;
+  const [id] = ids;
+  const m = morning.providers?.find((s) => s.providerId === id);
+  const c = current.providers?.find((s) => s.providerId === id);
+  return m && c ? { morning: m, current: c } : null;
 }
 
 // ── Action ranking for upgrade detection ────────────────────────────
@@ -71,18 +101,21 @@ export function compareWithBaseline(
     const currentPrice = currentPrices[rec.ticker] ?? 0;
     const priceDelta = morningPrice > 0 ? ((currentPrice - morningPrice) / morningPrice) * 100 : 0;
 
-    const confidenceDelta = rec.confidence - morningConfidence;
-    // Both sides use isAlertableStrongBuy, never the bare action. The baseline
-    // stores whole recommendations, so `providers[]` is available on the morning
-    // rec too — and the symmetry matters twice over. Mixing a vote-aware "now"
-    // with an action-only "morning" would fire a phantom upgrade on every run
-    // for any ticker sitting at BUY with a standing STRONG BUY vote behind it.
-    // And the predicate has to be the *alertable* one on both sides, not just in
-    // the confidence gate below: a downgrade bypasses that gate entirely, so a
-    // ticker whose lone far-dissented STRONG BUY vote disappeared would announce
-    // the loss of a signal you were never told about in the first place.
-    const wasStrongBuy = morning ? isAlertableStrongBuy(morning) : false;
-    const isStrongBuy = isAlertableStrongBuy(rec);
+    // "At STRONG BUY" = the headline consensus or the top-ranked model's own vote, judged
+    // identically on both sides; a lower-ranked model's lone STRONG BUY never alerts.
+    const anchor = morning ? strongBuyAnchor(morning, rec) : null;
+    const consensusWas = morning?.action === "STRONG BUY";
+    const consensusIs = rec.action === "STRONG BUY";
+    const anchorWas = anchor?.morning.action === "STRONG BUY";
+    const anchorIs = anchor?.current.action === "STRONG BUY";
+    const wasStrongBuy = consensusWas || anchorWas;
+    const isStrongBuy = consensusIs || anchorIs;
+
+    // Delta on whichever measure held STRONG BUY on both sides — not a BUY consensus's mean.
+    const measuredOnAnchor = !(consensusWas && consensusIs) && anchorWas && anchorIs;
+    const confidenceDelta = measuredOnAnchor
+      ? anchor!.current.confidence - anchor!.morning.confidence
+      : rec.confidence - morningConfidence;
 
     let triggerType: IntradayAlert["triggerType"] | null = null;
 
@@ -142,12 +175,8 @@ export function compareWithBaseline(
     // with no STRONG BUY vote behind it). 80 keeps its original meaning: one
     // model is at least 80% confident.
     //
-    // Only an *alertable* vote supplies that figure. Reading the raw voter would
-    // reduce the gate to "did the most confident model say STRONG BUY", which on
-    // this provider mix means Mistral alone — it runs ~20 points hotter than
-    // Claude for the same action. A far-dissented vote falls back to the
-    // consensus, which is exactly the diluted number that should not clear 80.
-    const voter = isAlertableStrongBuy(rec) ? findStrongBuyVoter(rec) : null;
+    // findStrongBuyVoter prefers rank: the anchor's own confidence, never hotter Mistral's.
+    const voter = isStrongBuy ? findStrongBuyVoter(rec) : null;
     const gateConfidence = voter?.confidence ?? rec.confidence;
 
     if (
@@ -185,6 +214,19 @@ export function compareWithBaseline(
         quoteCurrency: rec.quoteCurrency,
         assetKind: rec.assetKind,
         isWatching: rec.isWatching,
+        sinceAlertAt: baseline.alertedAt?.[rec.ticker],
+        // Names the vote that moved when the headline didn't cross STRONG BUY.
+        driver:
+          anchor && consensusWas === consensusIs && (anchorWas !== anchorIs || measuredOnAnchor)
+            ? {
+                providerLabel: anchor.current.providerLabel,
+                providerShortLabel: anchor.current.providerShortLabel,
+                morningAction: anchor.morning.action,
+                morningConfidence: anchor.morning.confidence,
+                currentAction: anchor.current.action,
+                currentConfidence: anchor.current.confidence,
+              }
+            : undefined,
       });
     }
   }
@@ -193,4 +235,34 @@ export function compareWithBaseline(
   alerts.sort((a, b) => b.currentConfidence - a.currentConfidence);
 
   return alerts;
+}
+
+/** What an alert's "before" side is: the morning baseline, or the previous alert for that ticker. */
+export function baselineLabel(alert: Pick<IntradayAlert, "sinceAlertAt">): string {
+  return alert.sinceAlertAt ? "last alert" : "morning";
+}
+
+// Alerted tickers now compare against the state they were alerted on, so one change can't re-alert every run.
+// Per ticker, not the whole baseline (that would reset others' slow drift); timestamp kept for the max-age check.
+export function advanceBaseline(
+  baseline: MorningBaseline,
+  alerts: Pick<IntradayAlert, "ticker">[],
+  currentRecs: AIBuyRecommendation[],
+  currentPrices: Record<string, number>,
+  now: string,
+): MorningBaseline {
+  const alerted = new Set(alerts.map((a) => a.ticker));
+  const current = new Map(
+    currentRecs.filter((r) => alerted.has(r.ticker)).map((r) => [r.ticker, r]),
+  );
+  const recommendations = baseline.recommendations
+    .filter((r) => !current.has(r.ticker))
+    .concat([...current.values()]);
+  const prices = { ...baseline.prices };
+  const alertedAt = { ...baseline.alertedAt };
+  for (const ticker of current.keys()) {
+    if (currentPrices[ticker] !== undefined) prices[ticker] = currentPrices[ticker];
+    alertedAt[ticker] = now;
+  }
+  return { ...baseline, recommendations, prices, alertedAt };
 }

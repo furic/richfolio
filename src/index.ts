@@ -25,7 +25,7 @@ import {
 import { applyLatestPrice, buildPriceMap } from "./util.js";
 import { sendWeeklyBrief } from "./weeklyEmail.js";
 import { saveBaseline, loadBaseline, saveReasoningHistory } from "./state.js";
-import { compareWithBaseline } from "./intradayCompare.js";
+import { compareWithBaseline, advanceBaseline } from "./intradayCompare.js";
 import { sendIntradayAlert, sendRefreshEmail } from "./intradayEmail.js";
 import { sendSocialPosts, intradayAlertsToSignals } from "./social.js";
 import { fetchDetailedAnalyses } from "./detailedAnalysis.js";
@@ -246,8 +246,11 @@ async function runCryptoMode(): Promise<void> {
   // thin books, and the social copy is built for equities (a `$BTC_CRO` cashtag
   // is meaningless). See the filter at the daily-mode sendSocialPosts call.
 
-  // The anchor is intentionally left alone: the rest of the day keeps comparing
-  // against the same reference point rather than ratcheting after each alert.
+  // Only the alerted pairs move on; the rest still compare against today's anchor.
+  saveBaseline(
+    advanceBaseline(baseline, alerts, aiRecs, priceMap, new Date().toISOString()),
+    "crypto",
+  );
 }
 
 const isWeekly = process.argv.includes("--weekly");
@@ -488,14 +491,11 @@ try {
         console.error("Social post failed:", (err as Error).message);
       }
 
-      // Update baseline so next intraday check compares against post-alert state
-      saveBaseline({
-        timestamp: new Date().toISOString(),
-        date: new Date().toISOString().slice(0, 10),
-        recommendations: aiRecs,
-        prices: priceMap,
-      });
-      console.log("Baseline updated after alert — next check will use current values");
+      // Only the alerted tickers move on; the rest still compare against the morning.
+      saveBaseline(advanceBaseline(baseline, alerts, aiRecs, priceMap, new Date().toISOString()));
+      console.log(
+        "Alerted tickers' baseline advanced — their next check compares against this alert",
+      );
     }
   } else {
     // Daily mode: full brief with news + AI + technicals

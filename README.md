@@ -181,9 +181,9 @@ CONFIG_JSON variable + GitHub Secrets
 
 Weekly mode (`--weekly`) skips news and AI, producing a focused rebalancing report.
 
-Intraday mode (`--intraday`) re-fetches prices, technicals, and AI (skipping news), compares against the morning baseline, and alerts only for STRONG BUY-related changes: upgrades to STRONG BUY, downgrades from STRONG BUY, or confidence shifts ≥10 while at STRONG BUY.
+Intraday mode (`--intraday`) re-fetches prices, technicals, and AI (skipping news), compares against the morning baseline (or, for a ticker already alerted today, against that alert), and alerts only for STRONG BUY-related changes: upgrades to STRONG BUY, downgrades from STRONG BUY, or confidence shifts ≥10 while at STRONG BUY. In multi-AI mode "STRONG BUY" means the consensus action or the top-ranked model's own vote (Claude Opus) — a lower-ranked model's lone STRONG BUY doesn't alert.
 
-Crypto mode (`--crypto`) skips the portfolio pipeline entirely and prices the `watchingCrypto` cross-pairs from crypto.com instead, running the same indicators, AI stages and guards against them. It runs on its own workflow every 3 hours and alerts only when a signal changes materially against that day's anchor.
+Crypto mode (`--crypto`) skips the portfolio pipeline entirely and prices the `watchingCrypto` cross-pairs from crypto.com instead, running the same indicators, AI stages and guards against them. It runs on its own workflow every 3 hours and alerts only when a signal changes materially against that day's anchor — or against the last alert for that pair, so one change doesn't re-alert every run.
 
 Refresh mode (`--refresh TICKER`) re-analyzes a single ticker using the latest available price (including after-hours/pre-market from Yahoo Finance). Outputs updated analysis to terminal and sends email + Telegram with a new analysis URL. Useful when you see an alert after market close and want an updated limit order based on after-hours price movement.
 

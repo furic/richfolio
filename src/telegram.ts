@@ -2,7 +2,7 @@ import type { AllocationReport } from "./analyze.js";
 import type { AIBuyRecommendation } from "./aiAnalysis.js";
 import type { NewsItem } from "./fetchNews.js";
 import type { TechnicalData } from "./fetchTechnicals.js";
-import type { IntradayAlert } from "./intradayCompare.js";
+import { baselineLabel, type IntradayAlert } from "./intradayCompare.js";
 import type { QuoteData } from "./fetchPrices.js";
 import { escapeHtmlText, formatMoney } from "./util.js";
 import { defaultCurrency } from "./config.js";
@@ -438,11 +438,12 @@ function buildIntradayMessage(alerts: IntradayAlert[]): string {
 
   for (const alert of alerts) {
     const triggerLabel =
-      alert.triggerType === "action_upgrade"
+      (alert.driver ? `${alert.driver.providerLabel} ` : "") +
+      (alert.triggerType === "action_upgrade"
         ? "upgraded"
         : alert.triggerType === "action_downgrade"
           ? "downgraded"
-          : "confidence changed";
+          : "confidence changed");
 
     // Multi-AI compact breakdown, mirrored from the daily builder above.
     // Degraded run: a provider didn't answer, so cross-provider agreement was
@@ -467,13 +468,21 @@ function buildIntradayMessage(alerts: IntradayAlert[]): string {
     lines.push(
       `   ${alert.morningAction} ${alert.morningConfidence}% → ${alert.currentAction} ${alert.currentConfidence}%${deltaSuffix}`,
     );
+    const d = alert.driver;
+    if (d) {
+      lines.push(
+        `   ${escapeHtmlText(d.providerLabel)}: ${d.morningAction} ${d.morningConfidence}% → ${d.currentAction} ${d.currentConfidence}%`,
+      );
+    }
     const compactScores = formatCompactScores(alert);
     if (compactScores) {
       lines.push(`   ${escapeHtmlText(compactScores)}`);
     }
     if (Math.abs(alert.priceDelta) >= 0.01) {
       const dir = alert.priceDelta < 0 ? "down" : "up";
-      lines.push(`   Price ${dir} ${Math.abs(alert.priceDelta).toFixed(1)}% since morning`);
+      lines.push(
+        `   Price ${dir} ${Math.abs(alert.priceDelta).toFixed(1)}% since ${baselineLabel(alert)}`,
+      );
     }
     lines.push(`   <i>${escapeHtmlText(alert.reason)}</i>`);
     if (alert.suggestedBuyValue > 0) {

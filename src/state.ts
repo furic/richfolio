@@ -8,6 +8,8 @@ export interface MorningBaseline {
   date: string;
   recommendations: AIBuyRecommendation[];
   prices: Record<string, number>;
+  /** Ticker → ISO time of the alert that replaced its morning entry (advanceBaseline); absent = morning. */
+  alertedAt?: Record<string, string>;
 }
 
 export interface ReasoningSnapshot {

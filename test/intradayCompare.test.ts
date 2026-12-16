@@ -1,6 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { compareWithBaseline } from "../src/intradayCompare.js";
+import { compareWithBaseline, advanceBaseline } from "../src/intradayCompare.js";
 import type { AIBuyRecommendation } from "../src/aiAnalysis.js";
 import type { MorningBaseline } from "../src/state.js";
 import type { IntradayAlertConfig } from "../src/config.js";
@@ -219,6 +219,7 @@ describe("compareWithBaseline — carries provider breakdown onto the alert", ()
 // of 80, so every non-downgrade trigger was discarded and no intraday alert
 // fired for a week. The MU numbers below are copied from run 31771757443.
 describe("compareWithBaseline — confidence gate measures the STRONG BUY voter", () => {
+  const RANK: Record<string, number> = { gemini: 6, claude: 10, mistral: 4 };
   const score = (id: string, short: string, action: string, confidence: number) => ({
     providerId: id,
     providerLabel: id,
@@ -227,6 +228,7 @@ describe("compareWithBaseline — confidence gate measures the STRONG BUY voter"
     confidence,
     reason: "r",
     suggestedBuyValue: 0,
+    rank: RANK[id],
   });
 
   // BUY MU (66%) [G:BUY45 C:STRONGBUY82 M:BUY70] — real output, 2026-08-14
@@ -305,7 +307,9 @@ describe("compareWithBaseline — confidence gate measures the STRONG BUY voter"
     assert.equal(alerts.length, 0, "74 < 80 — the gate must still apply to the voter");
   });
 
-  test("highest-confidence voter wins when several vote STRONG BUY", () => {
+  // Mistral runs ~20 points hotter than Claude for the same action, so the
+  // top-ranked voter's confidence gates, not the most confident one's.
+  test("the top-ranked STRONG BUY voter gates, not the hottest", () => {
     const two = makeRec({
       ticker: "MU",
       action: "STRONG BUY",
@@ -322,7 +326,7 @@ describe("compareWithBaseline — confidence gate measures the STRONG BUY voter"
       makeBaseline(muMorning, 100),
       makeConfig(),
     );
-    assert.equal(alerts.length, 1, "88 is the gating figure, not 76 and not the 70 mean");
+    assert.equal(alerts.length, 0, "Claude's 76 is the gating figure, not Mistral's 88");
   });
 
   // Single-provider runs have no providers[] to inspect, so the gate falls back
@@ -355,7 +359,18 @@ describe("compareWithBaseline — confidence gate measures the STRONG BUY voter"
   // regardless of how confident anyone is about what replaced it.
   test("downgrades still bypass the gate entirely", () => {
     const alerts = compareWithBaseline(
-      [makeRec({ ticker: "MU", action: "HOLD", confidence: 20 })],
+      [
+        makeRec({
+          ticker: "MU",
+          action: "HOLD",
+          confidence: 20,
+          providers: [
+            score("gemini", "G", "HOLD", 20),
+            score("claude", "C", "HOLD", 20),
+            score("mistral", "M", "HOLD", 20),
+          ],
+        }),
+      ],
       { MU: 102 },
       makeBaseline(muNow, 100), // morning had Claude's STRONG BUY vote
       makeConfig(),
@@ -365,17 +380,173 @@ describe("compareWithBaseline — confidence gate measures the STRONG BUY voter"
   });
 });
 
-// ── Alerting respects dissent distance ───────────────────────────────
-// The confidence gate alone was not enough. Gating on the STRONG BUY voter's
-// own confidence reduces, on this provider mix, to "did Mistral say STRONG BUY"
-// — measured over 80 three-provider recs it runs ~20 points hotter than Claude
-// for the same action (BUY 76% vs 56%, WAIT 51% vs 29%). So a lone bullish call
-// against a WAIT and a HOLD cleared an 80 threshold easily.
-//
-// Alerting now uses the same dissent-distance rule as the consensus action, on
-// BOTH sides of the comparison — a downgrade bypasses the confidence gate, so
-// the predicate has to live in the trigger too.
-describe("compareWithBaseline — dissent distance gates alerting", () => {
+// ── Only the consensus or the top-ranked model alerts ────────────────
+// A lone lower-ranked STRONG BUY behind a BUY headline used to alert (2026-11-11 MU/MRVL).
+describe("compareWithBaseline — only the consensus or the top-ranked model alerts", () => {
+  const RANK: Record<string, number> = { G: 6, C: 10, M: 4 };
+  const LABEL: Record<string, string> = { G: "Gemini", C: "Claude", M: "Mistral" };
+  const p = (short: string, action: string, confidence: number) => ({
+    providerId: short,
+    providerLabel: LABEL[short],
+    providerShortLabel: short,
+    action,
+    confidence,
+    reason: "r",
+    suggestedBuyValue: 0,
+    rank: RANK[short],
+  });
+  const at = (ticker: string, action: string, confidence: number, providers: unknown[]) =>
+    makeRec({ ticker, action, confidence, providers } as Partial<AIBuyRecommendation>);
+
+  const quiet = [p("G", "BUY", 55), p("C", "BUY", 62), p("M", "BUY", 63)];
+
+  // Real output, 2026-11-11: both alerted "Downgraded from STRONG BUY".
+  test("losing a lower-ranked model's STRONG BUY does not alert (MU, MRVL)", () => {
+    const alerts = compareWithBaseline(
+      [
+        at("MU", "BUY", 62, [p("G", "BUY", 55), p("C", "BUY", 50), p("M", "BUY", 82)]),
+        at("MRVL", "BUY", 56, [p("G", "BUY", 65), p("C", "BUY", 54), p("M", "WAIT", 50)]),
+      ],
+      { MU: 101.6, MRVL: 101.9 },
+      {
+        timestamp: "2026-11-10T22:00:00Z",
+        date: "2026-11-10",
+        recommendations: [
+          at("MU", "BUY", 68, [p("G", "BUY", 80), p("C", "BUY", 37), p("M", "STRONG BUY", 88)]),
+          at("MRVL", "BUY", 68, [p("G", "STRONG BUY", 85), p("C", "BUY", 33), p("M", "BUY", 85)]),
+        ],
+        prices: { MU: 100, MRVL: 100 },
+      },
+      makeConfig(),
+    );
+    assert.equal(alerts.length, 0, "the headline never said STRONG BUY, and Claude never did");
+  });
+
+  test("a lower-ranked model's fresh STRONG BUY does not alert", () => {
+    const alerts = compareWithBaseline(
+      [at("MU", "BUY", 70, [p("G", "BUY", 60), p("C", "BUY", 62), p("M", "STRONG BUY", 92)])],
+      { MU: 102 },
+      makeBaseline(at("MU", "BUY", 60, quiet), 100),
+      makeConfig(),
+    );
+    assert.equal(alerts.length, 0);
+  });
+
+  test("Claude's fresh STRONG BUY alerts and names Claude as the driver", () => {
+    const alerts = compareWithBaseline(
+      [at("MU", "BUY", 66, [p("G", "BUY", 45), p("C", "STRONG BUY", 85), p("M", "BUY", 70)])],
+      { MU: 102 },
+      makeBaseline(at("MU", "BUY", 60, quiet), 100),
+      makeConfig(),
+    );
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0].triggerType, "action_upgrade");
+    assert.deepEqual(alerts[0].driver, {
+      providerLabel: "Claude",
+      providerShortLabel: "C",
+      morningAction: "BUY",
+      morningConfidence: 62,
+      currentAction: "STRONG BUY",
+      currentConfidence: 85,
+    });
+  });
+
+  test("Claude dropping STRONG BUY alerts even when the headline stays BUY", () => {
+    const alerts = compareWithBaseline(
+      [at("MU", "BUY", 60, quiet)],
+      { MU: 102 },
+      makeBaseline(
+        at("MU", "BUY", 66, [p("G", "BUY", 45), p("C", "STRONG BUY", 85), p("M", "BUY", 70)]),
+        100,
+      ),
+      makeConfig(),
+    );
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0].triggerType, "action_downgrade");
+    assert.equal(alerts[0].driver?.currentAction, "BUY");
+  });
+
+  test("a headline crossing needs no driver — the headline line tells it", () => {
+    const alerts = compareWithBaseline(
+      [at("MU", "BUY", 60, quiet)],
+      { MU: 102 },
+      makeBaseline(
+        at("MU", "STRONG BUY", 84, [
+          p("G", "STRONG BUY", 82),
+          p("C", "STRONG BUY", 86),
+          p("M", "BUY", 70),
+        ]),
+        100,
+      ),
+      makeConfig(),
+    );
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0].triggerType, "action_downgrade");
+    assert.equal(alerts[0].driver, undefined);
+  });
+
+  // A provider that failed this run isn't a downgrade — it just didn't answer.
+  test("Claude missing on one side falls back to the consensus", () => {
+    const alerts = compareWithBaseline(
+      [at("MU", "BUY", 62, [p("G", "BUY", 55), p("M", "BUY", 63)])],
+      { MU: 102 },
+      makeBaseline(
+        at("MU", "BUY", 66, [p("G", "BUY", 45), p("C", "STRONG BUY", 85), p("M", "BUY", 70)]),
+        100,
+      ),
+      makeConfig(),
+    );
+    assert.equal(alerts.length, 0);
+  });
+
+  test("confidence change is measured on Claude's vote, not the BUY mean", () => {
+    const alerts = compareWithBaseline(
+      [at("MU", "BUY", 70, [p("G", "BUY", 55), p("C", "STRONG BUY", 95), p("M", "BUY", 60)])],
+      { MU: 102 },
+      makeBaseline(
+        at("MU", "BUY", 66, [p("G", "BUY", 50), p("C", "STRONG BUY", 82), p("M", "BUY", 66)]),
+        100,
+      ),
+      makeConfig(), // confidenceIncreaseThreshold: 10
+    );
+    assert.equal(alerts.length, 1, "Claude moved +13; the mean moved only +4");
+    assert.equal(alerts[0].triggerType, "confidence_change");
+    assert.equal(alerts[0].confidenceDelta, 13);
+    assert.equal(alerts[0].driver?.providerLabel, "Claude");
+  });
+
+  // Unranked scores (pre-rank baselines) have no single top model.
+  test("a rank tie leaves only the consensus to decide", () => {
+    const unranked = (short: string, action: string, confidence: number) => ({
+      ...p(short, action, confidence),
+      rank: undefined,
+    });
+    const alerts = compareWithBaseline(
+      [
+        at("MU", "BUY", 66, [
+          unranked("G", "BUY", 45),
+          unranked("C", "STRONG BUY", 85),
+          unranked("M", "BUY", 70),
+        ]),
+      ],
+      { MU: 102 },
+      makeBaseline(
+        at(
+          "MU",
+          "BUY",
+          60,
+          quiet.map((s) => ({ ...s, rank: undefined })),
+        ),
+        100,
+      ),
+      makeConfig(),
+    );
+    assert.equal(alerts.length, 0);
+  });
+});
+
+describe("advanceBaseline — an alerted ticker compares against its last alert", () => {
+  const RANK: Record<string, number> = { G: 6, C: 10, M: 4 };
   const p = (short: string, action: string, confidence: number) => ({
     providerId: short,
     providerLabel: short,
@@ -384,85 +555,116 @@ describe("compareWithBaseline — dissent distance gates alerting", () => {
     confidence,
     reason: "r",
     suggestedBuyValue: 0,
+    rank: RANK[short],
   });
   const at = (ticker: string, action: string, confidence: number, providers: unknown[]) =>
     makeRec({ ticker, action, confidence, providers } as Partial<AIBuyRecommendation>);
+  const anchor: MorningBaseline = {
+    timestamp: "2026-12-15T00:02:00Z",
+    date: "2026-12-15",
+    recommendations: [
+      at("BTC_CRO", "BUY", 79, [
+        p("G", "STRONG BUY", 85),
+        p("C", "BUY", 58),
+        p("M", "STRONG BUY", 95),
+      ]),
+      at("ETH_CRO", "HOLD", 62, [p("G", "HOLD", 60), p("C", "HOLD", 55), p("M", "BUY", 70)]),
+    ],
+    prices: { BTC_CRO: 1_279_754, ETH_CRO: 38_829 },
+  };
 
-  const quiet = [p("G", "BUY", 55), p("C", "BUY", 62), p("M", "BUY", 63)];
+  // Real output, 2026-12-15: four crypto runs each sent "Downgraded from STRONG BUY" against the 00:00 anchor.
+  test("BTC_CRO's runs never alert: neither the consensus nor Claude was at STRONG BUY", () => {
+    const runs = [
+      at("BTC_CRO", "BUY", 78, [p("G", "BUY", 85), p("C", "BUY", 58), p("M", "BUY", 90)]),
+      at("BTC_CRO", "HOLD", 60, [p("G", "HOLD", 60), p("C", "HOLD", 45), p("M", "BUY", 75)]),
+      at("BTC_CRO", "HOLD", 65, [p("G", "HOLD", 65), p("C", "HOLD", 45), p("M", "BUY", 85)]),
+    ];
+    for (const rec of runs) {
+      assert.equal(
+        compareWithBaseline([rec], { BTC_CRO: 1_336_898 }, anchor, makeConfig()).length,
+        0,
+      );
+    }
+  });
 
-  // GOOG, 2026-08-16: G:WAIT15 C:HOLD58 M:STRONGBUY85
-  const googNow = at("GOOG", "BUY", 53, [
-    p("G", "WAIT", 15),
-    p("C", "HOLD", 58),
-    p("M", "STRONG BUY", 85),
+  const sbMorning: MorningBaseline = {
+    ...anchor,
+    recommendations: [
+      at("BTC_CRO", "STRONG BUY", 85, [
+        p("G", "STRONG BUY", 85),
+        p("C", "STRONG BUY", 82),
+        p("M", "STRONG BUY", 95),
+      ]),
+      anchor.recommendations[1],
+    ],
+  };
+  const downgraded = at("BTC_CRO", "HOLD", 60, [
+    p("G", "HOLD", 60),
+    p("C", "HOLD", 45),
+    p("M", "BUY", 75),
   ]);
-  // MU, 2026-08-14: G:BUY45 C:STRONGBUY82 M:BUY70
-  const muNow = at("MU", "BUY", 66, [
-    p("G", "BUY", 45),
-    p("C", "STRONG BUY", 82),
-    p("M", "BUY", 70),
-  ]);
 
-  test("a lone STRONG BUY against a WAIT and a HOLD does not alert", () => {
-    const alerts = compareWithBaseline(
-      [googNow],
-      { GOOG: 102 }, // +2%, clear of the deadband — suppression is the dissent, not the price
-      makeBaseline(at("GOOG", "BUY", 55, quiet), 100),
+  test("a real downgrade alerts once, then not again while nothing changes", () => {
+    const first = compareWithBaseline(
+      [downgraded],
+      { BTC_CRO: 1_315_962 },
+      sbMorning,
       makeConfig(),
     );
-    assert.equal(alerts.length, 0, "85% from the hottest model is not two-thirds disagreement");
-  });
+    assert.equal(first.length, 1);
+    assert.equal(first[0].sinceAlertAt, undefined, "first alert is measured from the morning");
 
-  test("a STRONG BUY whose dissenters all say BUY still alerts", () => {
-    const alerts = compareWithBaseline(
-      [muNow],
-      { MU: 102 },
-      makeBaseline(at("MU", "BUY", 60, quiet), 100),
-      makeConfig(),
+    const advanced = advanceBaseline(
+      sbMorning,
+      first,
+      [downgraded],
+      { BTC_CRO: 1_315_962 },
+      "2026-12-15T09:03:00Z",
     );
-    assert.equal(alerts.length, 1, "direction agreed, only degree differed");
-    assert.equal(alerts[0].triggerType, "action_upgrade");
+    const later = compareWithBaseline([downgraded], { BTC_CRO: 1_336_898 }, advanced, makeConfig());
+    assert.equal(later.length, 0, "HOLD → HOLD since the last alert is not news");
   });
 
-  // The hole the gate alone left open: downgrades skip the confidence gate
-  // entirely, so without the predicate on the trigger this announced the loss of
-  // a signal that was never worth raising.
-  test("losing a never-alertable STRONG BUY vote does not alert", () => {
-    const alerts = compareWithBaseline(
-      [at("GOOG", "BUY", 55, quiet)], // Mistral's lone STRONG BUY has gone
-      { GOOG: 102 },
-      makeBaseline(googNow, 100),
-      makeConfig(),
+  test("a change after the alert is measured from that alert", () => {
+    const advanced = advanceBaseline(
+      sbMorning,
+      [{ ticker: "BTC_CRO" }],
+      [downgraded],
+      { BTC_CRO: 1_315_962 },
+      "2026-12-15T09:03:00Z",
     );
-    assert.equal(alerts.length, 0, "you were never told it appeared");
-  });
-
-  test("losing an alertable STRONG BUY vote still alerts", () => {
-    const alerts = compareWithBaseline(
-      [at("MU", "HOLD", 30, [p("G", "HOLD", 30), p("C", "HOLD", 35), p("M", "BUY", 40)])],
-      { MU: 102 },
-      makeBaseline(muNow, 100),
-      makeConfig(),
-    );
-    assert.equal(alerts.length, 1);
-    assert.equal(alerts[0].triggerType, "action_downgrade");
-  });
-
-  // Dissent narrowing is a real change and should surface: the same STRONG BUY
-  // vote becomes alertable once the others stop actively disagreeing.
-  test("alerts when dissent narrows to within one rung", () => {
-    const narrowed = at("GOOG", "BUY", 70, [
-      p("G", "BUY", 60),
-      p("C", "BUY", 65),
-      p("M", "STRONG BUY", 85),
+    const back = at("BTC_CRO", "STRONG BUY", 88, [
+      p("G", "STRONG BUY", 85),
+      p("C", "STRONG BUY", 86),
+      p("M", "STRONG BUY", 95),
     ]);
-    const alerts = compareWithBaseline(
-      [narrowed],
-      { GOOG: 102 },
-      makeBaseline(googNow, 100), // was far-dissented, so not alertable
-      makeConfig(),
-    );
-    assert.equal(alerts.length, 1, "WAIT/HOLD → BUY/BUY is a genuine change");
+    const alerts = compareWithBaseline([back], { BTC_CRO: 1_250_000 }, advanced, makeConfig());
+    assert.equal(alerts.length, 1);
     assert.equal(alerts[0].triggerType, "action_upgrade");
+    assert.equal(alerts[0].morningAction, "HOLD");
+    assert.equal(alerts[0].morningPrice, 1_315_962);
+    assert.equal(alerts[0].sinceAlertAt, "2026-12-15T09:03:00Z");
+  });
+
+  test("only alerted tickers move; the rest and the anchor's timestamp are untouched", () => {
+    const ethNow = at("ETH_CRO", "BUY", 70, [
+      p("G", "BUY", 70),
+      p("C", "BUY", 66),
+      p("M", "BUY", 80),
+    ]);
+    const advanced = advanceBaseline(
+      sbMorning,
+      [{ ticker: "BTC_CRO" }],
+      [downgraded, ethNow],
+      { BTC_CRO: 1_315_962, ETH_CRO: 40_258 },
+      "2026-12-15T09:03:00Z",
+    );
+    assert.equal(advanced.timestamp, sbMorning.timestamp);
+    assert.deepEqual(advanced.alertedAt, { BTC_CRO: "2026-12-15T09:03:00Z" });
+    assert.equal(advanced.prices.ETH_CRO, 38_829);
+    assert.equal(advanced.recommendations.find((r) => r.ticker === "ETH_CRO")?.action, "HOLD");
+    assert.equal(advanced.recommendations.find((r) => r.ticker === "BTC_CRO")?.action, "HOLD");
+    assert.equal(sbMorning.alertedAt, undefined, "input baseline is not mutated");
   });
 });

@@ -25,7 +25,7 @@ CONFIG_JSON variable + GitHub Secrets
 
 Weekly mode (`--weekly`) skips news, technicals, and AI, producing a focused rebalancing report.
 
-Intraday mode (`--intraday`) re-fetches prices and technicals, re-runs AI (skipping news), compares against the morning baseline, and alerts only when signals strengthen.
+Intraday mode (`--intraday`) re-fetches prices and technicals, re-runs AI (skipping news), compares against the morning baseline (or the last alert already sent for that ticker), and alerts only when signals strengthen.
 
 Crypto mode (`--crypto`) skips the portfolio pipeline entirely. It prices the `watchingCrypto` cross-pairs from crypto.com, runs the same indicators, AI stages and guards against them, and compares against that day's anchor rather than a morning baseline.
 

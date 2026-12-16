@@ -1,8 +1,7 @@
 import type { AIBuyRecommendation, AIProvider, ProviderScore } from "./providers/types.js";
 import { DEFAULT_RANK } from "./providers/modelRank.js";
 
-// Rung order for dissent distance: adjacent actions differ by 1. Used by the
-// consensus cap and by isAlertableStrongBuy, which must agree on "how far apart".
+// Rung order for dissent distance: adjacent actions differ by 1.
 const ACTION_ORDER: Record<string, number> = {
   "STRONG BUY": 0,
   BUY: 1,
@@ -37,45 +36,6 @@ export function hasStrongBuyVote(rec: { action: string; providers?: ProviderScor
   if (rec.action === "STRONG BUY") return true;
   if (!rec.providers) return false;
   return rec.providers.some((p) => p.action === "STRONG BUY");
-}
-
-/**
- * Is there a STRONG BUY vote here worth *alerting* on?
- *
- * `hasStrongBuyVote` answers "did anyone say STRONG BUY", which is the right
- * question for the detailed-analysis page — a lone dissenting thesis is often
- * the most interesting thing in the brief and deserves to be readable.
- *
- * Interrupting someone's day is a higher bar. This applies the same
- * dissent-distance rule `computeConsensusAction` uses for the headline action:
- * a STRONG BUY survives while every other provider is within one rung (a
- * dissenting BUY agrees about direction), and is dropped once one sits further
- * out — HOLD or WAIT is real disagreement, not dilution.
- *
- * Why alerting needs this and the consensus already had it: measured over 80
- * three-provider recommendations, Mistral runs ~20 points hotter than Claude on
- * confidence for the *same* action (BUY 76% vs 56%, WAIT 51% vs 29%). Gating an
- * alert purely on the voter's confidence therefore reduces in practice to "did
- * the most confident model say STRONG BUY", which fires on things like
- * `G:WAIT15 C:HOLD58 M:STRONGBUY85` — two providers actively disagreeing. That
- * is the noise the intraday guards exist to suppress, not the diluted-average
- * case they were relaxed for.
- *
- * Single-provider mode has no dissent to measure, so the bare action decides.
- */
-export function isAlertableStrongBuy(rec: {
-  action: string;
-  providers?: ProviderScore[];
-}): boolean {
-  if (!rec.providers || rec.providers.length === 0) return rec.action === "STRONG BUY";
-  const { weights, total } = weighVotes(rec.providers);
-  const sb = weights["STRONG BUY"] ?? 0;
-  if (sb === 0) return false;
-  if (sb > total / 2) return true; // a weighted majority overrides dissent, as in the consensus
-  // An unrecognised action scores 99 — an unknown verdict is never agreement.
-  return !rec.providers.some(
-    (p) => p.action !== "STRONG BUY" && (ACTION_ORDER[p.action] ?? 99) > ACTION_ORDER["BUY"],
-  );
 }
 
 // Returns the provider score that voted STRONG BUY (highest confidence if

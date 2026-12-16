@@ -4,7 +4,6 @@ import {
   aggregateMultiAI,
   applyDegradedProviderPolicy,
   hasStrongBuyVote,
-  isAlertableStrongBuy,
   type ProviderDegradation,
   type ProviderRun,
 } from "../src/aiAggregation.js";
@@ -279,93 +278,5 @@ describe("aggregateMultiAI — rank-weighted votes", () => {
     const [rec] = aggregateMultiAI(runs);
     assert.equal(rec.reason, "opus thesis");
     assert.equal(rec.suggestedLimitPrice, 197);
-  });
-});
-
-// ── Alertable STRONG BUY (dissent distance, applied to alerting) ──────
-// hasStrongBuyVote asks "did anyone say STRONG BUY" — right for the analysis
-// page. Waking someone up is a higher bar, so alerting reuses the same
-// dissent-distance rule the consensus action uses.
-describe("isAlertableStrongBuy", () => {
-  const RANK: Record<string, number> = { G: 6, C: 10, M: 4 };
-  const p = (short: string, action: string, confidence: number) => ({
-    providerId: short,
-    providerLabel: short,
-    providerShortLabel: short,
-    action,
-    confidence,
-    reason: "r",
-    suggestedBuyValue: 0,
-    rank: RANK[short] ?? 5,
-  });
-  const rec = (action: string, providers: ReturnType<typeof p>[]) =>
-    ({ action, providers }) as unknown as AIBuyRecommendation;
-
-  test("unanimous STRONG BUY is alertable", () => {
-    assert.ok(
-      isAlertableStrongBuy(rec("STRONG BUY", [p("G", "STRONG BUY", 84), p("C", "STRONG BUY", 81)])),
-    );
-  });
-
-  // Real output, 2026-08-14: dissenters agree about direction, only degree.
-  test("a dissenting BUY is one rung away — still alertable", () => {
-    assert.ok(
-      isAlertableStrongBuy(
-        rec("BUY", [p("G", "BUY", 45), p("C", "STRONG BUY", 82), p("M", "BUY", 70)]),
-      ),
-    );
-  });
-
-  // Real output, 2026-08-16: the case that motivated this. Two providers
-  // actively disagree; only the hottest-calibrated model is bullish.
-  test("a dissenting HOLD *and* WAIT is real disagreement — not alertable", () => {
-    assert.ok(
-      !isAlertableStrongBuy(
-        rec("BUY", [p("G", "WAIT", 15), p("C", "HOLD", 58), p("M", "STRONG BUY", 85)]),
-      ),
-    );
-  });
-
-  test("a single dissenting HOLD drops it when STRONG BUY has no majority", () => {
-    assert.ok(!isAlertableStrongBuy(rec("BUY", [p("G", "STRONG BUY", 88), p("C", "HOLD", 50)])));
-  });
-
-  // Must match the consensus: a majority STRONG BUY headline that never alerted would be a silent signal.
-  test("a STRONG BUY majority is alertable despite a WAIT", () => {
-    assert.ok(
-      isAlertableStrongBuy(
-        rec("STRONG BUY", [p("G", "STRONG BUY", 95), p("C", "STRONG BUY", 80), p("M", "WAIT", 55)]),
-      ),
-    );
-  });
-
-  test("no STRONG BUY vote at all is not alertable", () => {
-    assert.ok(!isAlertableStrongBuy(rec("BUY", [p("G", "BUY", 70), p("C", "BUY", 66)])));
-  });
-
-  test("an unrecognised action counts as far dissent", () => {
-    assert.ok(
-      !isAlertableStrongBuy(rec("BUY", [p("G", "STRONG BUY", 88), p("C", "SELL", 40)])),
-      "an unknown verdict must never be read as agreement",
-    );
-  });
-
-  // Single-provider mode has no dissent to measure.
-  test("falls back to the bare action with no providers[]", () => {
-    assert.ok(isAlertableStrongBuy({ action: "STRONG BUY" }));
-    assert.ok(!isAlertableStrongBuy({ action: "BUY" }));
-  });
-
-  test("a lone provider is its own consensus", () => {
-    assert.ok(isAlertableStrongBuy(rec("STRONG BUY", [p("G", "STRONG BUY", 84)])));
-    assert.ok(!isAlertableStrongBuy(rec("BUY", [p("G", "BUY", 84)])));
-  });
-
-  // The analysis page must still attach — capping the alert is not a filter on
-  // what you can read.
-  test("a non-alertable rec still has a STRONG BUY vote for the analysis page", () => {
-    const goog = rec("BUY", [p("G", "WAIT", 15), p("C", "HOLD", 58), p("M", "STRONG BUY", 85)]);
-    assert.ok(!isAlertableStrongBuy(goog), "no alert");
-    assert.ok(hasStrongBuyVote(goog), "but still readable");
   });
 });

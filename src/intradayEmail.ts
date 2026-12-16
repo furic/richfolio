@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 import { recipientEmail, defaultCurrency } from "./config.js";
-import type { IntradayAlert } from "./intradayCompare.js";
+import { baselineLabel, type IntradayAlert } from "./intradayCompare.js";
 import type { AIBuyRecommendation } from "./aiAnalysis.js";
 import type { QuoteData } from "./fetchPrices.js";
 import { escapeHtmlAttr, formatMoney } from "./util.js";
@@ -55,22 +55,36 @@ function actionBadge(action: string): string {
   return `<span style="background:${c.bg};color:${c.text};padding:2px 8px;border-radius:4px;font-size:11px;font-weight:bold;">${action}</span>`;
 }
 
-function triggerLabel(type: IntradayAlert["triggerType"]): string {
-  switch (type) {
+function triggerLabel(a: IntradayAlert): string {
+  const who = a.driver ? `${a.driver.providerLabel} ` : "";
+  switch (a.triggerType) {
     case "action_upgrade":
-      return "Upgraded to STRONG BUY";
+      return `${who}upgraded to STRONG BUY`;
     case "action_downgrade":
-      return "Downgraded from STRONG BUY";
+      return `${who}downgraded from STRONG BUY`;
     case "confidence_change":
-      return "Confidence Changed";
+      return `${who}confidence changed`;
   }
 }
 
-function priceDeltaHtml(delta: number): string {
+// The vote that raised the alert, when it wasn't the headline consensus.
+function driverHtml(a: IntradayAlert): string {
+  const d = a.driver;
+  if (!d) return "";
+  const delta = d.currentConfidence - d.morningConfidence;
+  const deltaHtml =
+    d.morningAction === d.currentAction
+      ? `<span style="color:${delta >= 0 ? S.green : S.red};font-size:12px;"> (${delta >= 0 ? "+" : ""}${delta})</span>`
+      : "";
+  return `<div style="margin-bottom:6px;font-size:12px;color:${S.text};">${escapeHtmlAttr(d.providerLabel)}: ${d.morningAction} ${d.morningConfidence}% → <b>${d.currentAction} ${d.currentConfidence}%</b>${deltaHtml}</div>`;
+}
+
+function priceDeltaHtml(a: IntradayAlert): string {
+  const delta = a.priceDelta;
   if (Math.abs(delta) < 0.01) return "";
   const color = delta < 0 ? S.green : S.red; // price drop = green (buying opp)
   const sign = delta > 0 ? "+" : "";
-  return `<span style="color:${color};font-size:12px;">Price ${sign}${delta.toFixed(1)}% since morning</span>`;
+  return `<span style="color:${color};font-size:12px;">Price ${sign}${delta.toFixed(1)}% since ${baselineLabel(a)}</span>`;
 }
 
 const ratingColors: Record<string, string> = {
@@ -167,10 +181,10 @@ export function buildIntradayEmailHtml(alerts: IntradayAlert[]): string {
     <div style="margin-bottom:6px;">
       <span style="font-weight:bold;font-size:16px;color:#fff;" title="${escapeHtmlAttr(a.tickerFullName ?? a.ticker)}">${a.ticker}</span>
       &nbsp;${actionBadge(a.currentAction)}${valueRatingBadge(a.valueRating)}${isMultiAI(a) ? agreementBadgeHtml(a.agreement) : ""}${degradedBadgeHtml(a.degradation)}
-      <span style="float:right;font-size:11px;color:${S.yellow};text-transform:uppercase;">${triggerLabel(a.triggerType)}</span>
+      <span style="float:right;font-size:11px;color:${S.yellow};text-transform:uppercase;">${triggerLabel(a)}</span>
     </div>
     <div style="margin-bottom:6px;">
-      <span style="color:${S.muted};font-size:12px;">Morning:</span>
+      <span style="color:${S.muted};font-size:12px;">${a.sinceAlertAt ? "Last alert" : "Morning"}:</span>
       <span style="font-size:12px;color:${S.text};">${a.morningAction} ${a.morningConfidence}%</span>
       <span style="color:${S.muted};font-size:12px;"> → </span>
       <span style="font-size:13px;font-weight:bold;color:#fff;">${a.currentAction} ${a.currentConfidence}%</span>
@@ -184,8 +198,9 @@ export function buildIntradayEmailHtml(alerts: IntradayAlert[]): string {
           : ""
       }
     </div>
+    ${driverHtml(a)}
     ${compactScoresHtml(a)}
-    ${priceDeltaHtml(a.priceDelta) ? `<div style="margin-bottom:6px;">${priceDeltaHtml(a.priceDelta)}</div>` : ""}
+    ${priceDeltaHtml(a) ? `<div style="margin-bottom:6px;">${priceDeltaHtml(a)}</div>` : ""}
     <div style="font-size:12px;color:${S.text};margin-bottom:4px;">${a.reason}</div>
     ${a.suggestedBuyValue > 0 ? `<div style="font-size:13px;font-weight:bold;color:#fff;">Suggested: ${fmtAlert(a, a.suggestedBuyValue)}</div>` : ""}
     ${alertHasStrongBuyVote(a) && a.suggestedLimitPrice && a.suggestedLimitPrice > 0 ? `<div style="font-size:12px;color:${S.green};margin-top:4px;">Limit order: ${fmtAlert(a, a.suggestedLimitPrice)}${a.limitPriceReason ? ` — ${a.limitPriceReason}` : ""}</div>` : ""}
@@ -205,7 +220,7 @@ export function buildIntradayEmailHtml(alerts: IntradayAlert[]): string {
 <tr><td style="padding:20px 24px;background:${S.accent};border-radius:8px 8px 0 0;">
   <h1 style="margin:0;font-size:20px;color:${S.yellow};">Intraday Alert</h1>
   <p style="margin:6px 0 0;color:${S.muted};font-size:13px;">${date} at ${time}</p>
-  <p style="margin:4px 0 0;color:${S.text};font-size:12px;">${alerts.length} signal${alerts.length > 1 ? "s" : ""} ${summarizeAlertDirection(alerts)} since morning brief${headerCurrency ? ` · ${headerCurrency}` : ""}</p>
+  <p style="margin:4px 0 0;color:${S.text};font-size:12px;">${alerts.length} signal${alerts.length > 1 ? "s" : ""} ${summarizeAlertDirection(alerts)} since ${alerts.every((a) => a.sinceAlertAt) ? "last alert" : "morning brief"}${headerCurrency ? ` · ${headerCurrency}` : ""}</p>
 </td></tr>
 
 <!-- Alerts -->
