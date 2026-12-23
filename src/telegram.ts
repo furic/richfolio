@@ -1,6 +1,7 @@
 import type { AllocationReport } from "./analyze.js";
 import type { AIBuyRecommendation } from "./aiAnalysis.js";
 import type { NewsItem } from "./fetchNews.js";
+import { buildMentionsTelegram, type MentionStats } from "./fetchMentions.js";
 import type { TechnicalData } from "./fetchTechnicals.js";
 import { baselineLabel, type IntradayAlert } from "./intradayCompare.js";
 import type { QuoteData } from "./fetchPrices.js";
@@ -71,6 +72,7 @@ function buildMessage(
   aiRecs: AIBuyRecommendation[],
   technicals: Record<string, TechnicalData> = {},
   priceData: Record<string, QuoteData> = {},
+  mentions: Record<string, MentionStats> = {},
 ): string {
   const date = new Date().toLocaleDateString("en-AU", {
     weekday: "long",
@@ -250,6 +252,9 @@ function buildMessage(
     }
   }
 
+  // Before news, which takes whatever room is left
+  lines.push(...buildMentionsTelegram(mentions));
+
   // News section
   const tickersWithNews = Object.entries(news).filter(([, items]) => items.length > 0);
   if (tickersWithNews.length > 0) {
@@ -292,13 +297,14 @@ export async function sendTelegramBrief(
   aiRecs: AIBuyRecommendation[] = [],
   technicals: Record<string, TechnicalData> = {},
   priceData: Record<string, QuoteData> = {},
+  mentions: Record<string, MentionStats> = {},
 ): Promise<void> {
   if (!BOT_TOKEN || !CHAT_ID) {
     console.log("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set — skipping Telegram\n");
     return;
   }
 
-  const message = buildMessage(report, news, aiRecs, technicals, priceData);
+  const message = buildMessage(report, news, aiRecs, technicals, priceData, mentions);
 
   const url = `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`;
   const response = await fetch(url, {

@@ -50,6 +50,18 @@ Provides top headlines per ticker for the daily brief.
 
 ---
 
+## AssetFeed (Post Mentions) — Optional
+{: .text-yellow-200}
+
+Adds a short line per holding to the daily brief: how many posts mentioned it, their tone on a 0 (very bearish) to 100 (very bullish) scale, and a note when mentions are far above usual. It does not change any recommendation.
+
+1. Get a key at [assetfeed.com](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=richfolio)
+2. Add it as a GitHub Secret named `ASSETFEED_API_KEY`
+
+The data is daily and arrives with a delay, so each line shows the date it belongs to. The email lists every holding with data; Telegram lists only the unusual ones. Covered: US-listed stocks and ETFs, plus BTC, ETH, SOL, XRP, ADA and DOGE. Each run makes up to two requests per holding. If not set, the brief is unchanged.
+
+---
+
 ## AI Providers — at least one required for AI recommendations
 
 Richfolio supports three AI providers: **Google Gemini**, **Anthropic Claude** and **Mistral**. Set at least one for AI-powered recommendations. Set **two or more** to run them in parallel — scores are then averaged and a per-AI breakdown is shown next to every recommendation. If none is set, Richfolio falls back to gap-based recommendations (no AI).
@@ -218,6 +230,7 @@ Richfolio can publish generic buy signals to public accounts on X, Facebook, Thr
 | `RESEND_API_KEY` | Yes | Email delivery |
 | `RECIPIENT_EMAIL` | Yes | Your email address |
 | `NEWS_API_KEY` | No | News headlines |
+| `ASSETFEED_API_KEY` | No | Post mentions in the daily brief |
 | `GEMINI_API_KEY` | No | AI provider (Google Gemini) |
 | `GEMINI_API_KEY_CRYPTO` | No | Second Gemini key, used only by the crypto workflow so its 8×/day cadence has its own quota |
 | `CLAUDE_CODE_OAUTH_TOKEN` | No | AI provider (Anthropic Claude via Pro/Max subscription) |
