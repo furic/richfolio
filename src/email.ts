@@ -3,6 +3,7 @@ import { recipientEmail, defaultCurrency } from "./config.js";
 import type { AllocationItem, AllocationReport } from "./analyze.js";
 import type { AIBuyRecommendation } from "./aiAnalysis.js";
 import type { NewsItem } from "./fetchNews.js";
+import { buildMentionsHtml, type MentionStats } from "./fetchMentions.js";
 import type { TechnicalData } from "./fetchTechnicals.js";
 import type { QuoteData } from "./fetchPrices.js";
 import { escapeHtmlAttr, formatMoney } from "./util.js";
@@ -405,6 +406,7 @@ export function buildEmailHtml(
   technicals: Record<string, TechnicalData> = {},
   priceData: Record<string, QuoteData> = {},
   fxSkipped: Array<{ ticker: string; reason: string }> = [],
+  mentions: Record<string, MentionStats> = {},
 ): string {
   const date = new Date().toLocaleDateString("en-AU", {
     weekday: "long",
@@ -499,6 +501,8 @@ ${buysSection}
   </table>
 </td></tr>
 
+<!-- Post mentions (only with ASSETFEED_API_KEY) -->
+${buildMentionsHtml(mentions, S)}
 <!-- News Digest -->
 ${
   tickersWithNews.length > 0
@@ -568,8 +572,9 @@ export async function sendBrief(
   technicals: Record<string, TechnicalData> = {},
   priceData: Record<string, QuoteData> = {},
   fxSkipped: Array<{ ticker: string; reason: string }> = [],
+  mentions: Record<string, MentionStats> = {},
 ): Promise<void> {
-  const html = buildEmailHtml(report, news, aiRecs, technicals, priceData, fxSkipped);
+  const html = buildEmailHtml(report, news, aiRecs, technicals, priceData, fxSkipped, mentions);
 
   const { error } = await resend.emails.send({
     from: "Richfolio <onboarding@resend.dev>",

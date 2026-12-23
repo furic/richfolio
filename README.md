@@ -75,7 +75,7 @@ What Richfolio does is **monitor your portfolio daily** and help you decide **wh
 2. **Add config** — go to Settings → Secrets and variables → Actions:
    - **Variables** tab: `CONFIG_JSON` (portfolio config) + `RECIPIENT_EMAIL` (your email)
    - **Secrets** tab: `RESEND_API_KEY` — for email delivery
-   - Optionally: `NEWS_API_KEY`, `GEMINI_API_KEY` and/or Claude (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`) (set 2+ providers for multi-AI mode — scores averaged with per-AI breakdown), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+   - Optionally: `NEWS_API_KEY`, `ASSETFEED_API_KEY` (post mentions per holding in the daily brief), `GEMINI_API_KEY` and/or Claude (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`) (set 2+ providers for multi-AI mode — scores averaged with per-AI breakdown), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 3. **Schedule it** — set up the [Cloudflare Worker](scheduler/README.md) (free, ~5 min) that fires the workflows on time. GitHub's own `schedule:` event was measured 5–8h late and dropping runs entirely, so the crons were removed; a zero-setup fallback is documented there too
 4. **Run** — trigger manually any time from Actions → Portfolio Monitor → Run workflow
 

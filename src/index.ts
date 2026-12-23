@@ -13,6 +13,7 @@ import { fetchPrices, fetchMacroIndicators, formatMacroContext } from "./fetchPr
 import { fetchTechnicals } from "./fetchTechnicals.js";
 import { fetchNews } from "./fetchNews.js";
 import type { NewsItem } from "./fetchNews.js";
+import { fetchMentions } from "./fetchMentions.js";
 import { runAnalysis } from "./analyze.js";
 import { aiAnalyze } from "./aiAnalysis.js";
 import { sendBrief } from "./email.js";
@@ -499,9 +500,10 @@ try {
     }
   } else {
     // Daily mode: full brief with news + AI + technicals
-    const [news, technicals] = await Promise.all([
+    const [news, technicals, mentions] = await Promise.all([
       fetchNews(tickers, prices),
       fetchTechnicals(tickers, prices, fxRates),
+      fetchMentions(tickers, prices),
     ]);
     // Cross-pair indicators come from the crypto.com candles, not Yahoo. Required,
     // not optional: without them the watch block shows no indicators at all and
@@ -527,9 +529,9 @@ try {
       });
     }
 
-    await sendBrief(report, news, aiRecs, technicals, prices, fxSkipped);
+    await sendBrief(report, news, aiRecs, technicals, prices, fxSkipped, mentions);
     try {
-      await sendTelegramBrief(report, news, aiRecs, technicals, prices);
+      await sendTelegramBrief(report, news, aiRecs, technicals, prices, mentions);
     } catch (err) {
       console.error("Telegram send failed:", (err as Error).message);
     }
